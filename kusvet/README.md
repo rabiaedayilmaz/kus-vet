@@ -1,0 +1,92 @@
+# 🦜 KuşVet
+
+Evcil kuş sağlığı için Türkçe RAG asistanı. Tüm cevaplar **MSD Veterinary Manual – Pet Birds**
+bölümüne dayanır ve her cevapta okunacak kaynak bölümlerin bağlantıları gösterilir.
+
+Kaynak: https://www.msdvetmanual.com/exotic-and-laboratory-animals/pet-birds
+
+## Mimari
+```
+Veri hazırlama (bir kez / içerik güncellenince):
+  scrape (14 sayfa, başlık bazlı chunk) -> Gemini embedding (gemini-embedding-001, 768d) -> Pinecone
+
+Sunucu (FastAPI, durumsuz) — her zaman cevap verir, servisler çökerse kademeli düşer:
+  Türkçe soru -> hız sınırı -> önbellek
+     -> Gemini embedding + Pinecone "kusvet"  ──hata/kota──> Pinecone e5 embedding + "kusvet-e5"
+     -> skor eşiği
+     -> Gemini Flash (yalnızca bağlam) ──hata/kota/zaman aşımı──> OpenRouter yedek zinciri (Gemma 4 31B → Nemotron 3.5)
+     -> doz maskeleme -> cevap + [n] atıflı kaynak linkleri
+```
+- Türkçe soru, İngilizce kaynakla eşleşir (çok dilli embedding); cevap Türkçe yazılır.
+- Skor `MIN_SCORE` altındaysa LLM çağrılmaz: "Kaynağımda bilgi bulamadım".
+- Acil belirti kelimelerinde cevabın üstünde veterinere yönlendirme gösterilir.
+- Doz verilmez: hem sistem talimatı hem de sayısal doz ifadelerini maskeleyen bir filtre var.
+- Sunucu disk kullanmaz; vektörler Pinecone'da, loglar stdout'ta (JSON).
+- **Kesintisizlik:** LLM zincirinin tamamı `LLM_BUDGET` (50 sn) ile sınırlı. Tüm LLM'ler düşerse
+  bulunan MSD bölümlerinin linkleri döner; arama da düşerse veterinere yönlendiren bir mesaj döner
+  (`degraded: true`, HTTP 200). Geçici hata cevapları önbelleğe alınmaz.
+
+| Dosya | Görev |
+|---|---|
+| `app.py` | API, hız sınırı, güvenlik başlıkları, health/ready, statik arayüz |
+| `kusvet/rag.py` | retrieval, prompt, yedek LLM, doz maskeleme, önbellek |
+| `kusvet/gemini.py` · `openrouter.py` · `store.py` | Gemini, OpenRouter ve Pinecone REST istemcileri |
+| `kusvet/scrape.py` · `index.py` | veri hazırlama |
+| `static/` | arayüz (inline script yok, sıkı CSP) |
+| `eval/` | retrieval doğruluğu ve eşik ayarı |
+
+## Kurulum (yerel)
+```bash
+uv venv --python 3.11 .venv && uv pip install -p .venv -r requirements-dev.txt
+cp .env.example .env          # ya da anahtarları repo kökündeki ../.env içine koy
+.venv/bin/python -m kusvet.scrape            # data/raw + data/chunks.jsonl  (--offline: kayıtlı HTML'den)
+.venv/bin/python -m kusvet.index             # iki Pinecone index'i oluşturur ve doldurur (--only primary|backup)
+.venv/bin/python -m eval.run_eval            # hit@k ve önerilen MIN_SCORE  (backup: BACKUP_MIN_SCORE)
+.venv/bin/python -m pytest -q                # birim/API testleri (dış servise gitmez)
+.venv/bin/uvicorn app:app --port 8000        # http://localhost:8000
+```
+Anahtar adları: `GEMINI_API_KEY` (veya `KUS-VET-KEY`), `PINECONE_API_KEY`,
+`OPENROUTER_API_KEY` (veya `OPEN_ROUTER_LLM_KEY`). Yedek modeller `FALLBACK_MODELS` ile sırayla denenir. Tüm ayarlar `.env.example` içinde.
+
+## Üretim
+### Docker
+```bash
+docker compose up --build -d     # ../.env ve .env dosyalarını okur
+curl localhost:8000/readyz       # {"ok": true, "vectors": N, ...}
+```
+İmaj ~150 MB: yalnızca FastAPI + httpx (torch/model yok), root olmayan kullanıcı, salt-okunur FS,
+HEALTHCHECK dahil.
+
+### Google Cloud Run (önerilen)
+```bash
+gcloud run deploy kusvet --source . --region europe-west1 \
+  --allow-unauthenticated --min-instances 0 --max-instances 3 --concurrency 40 \
+  --set-env-vars LLM_MODEL=gemini-flash-latest,ALLOWED_HOSTS=kusvet.example.com,PROXY_HOPS=1 \
+  --set-secrets GEMINI_API_KEY=gemini-key:latest,PINECONE_API_KEY=pinecone-key:latest,OPENROUTER_API_KEY=openrouter-key:latest
+```
+Anahtarları env değil **Secret Manager** ile verin. `PORT` Cloud Run tarafından ayarlanır.
+
+### Uç noktalar
+| | |
+|---|---|
+| `POST /api/ask` | `{"question": "..."}` → `answer, answered, sources[{refs,label,url}], emergency, emergency_message, disclaimer, cached` |
+| `GET /healthz` | canlılık (dış servise gitmez) |
+| `GET /readyz` | Pinecone'da vektör var mı + anahtarlar tanımlı mı (60 sn önbellekli) |
+
+### Kontrol listesi
+1. **İzin (engelleyici):** İçerik Merck & Co. telifli. Herkese açık yayından önce *Permissions* ve
+   *Terms of Use* sayfalarına göre yazılı izin alın. `data/` git'e girmez.
+2. **Model sürümü:** `gemini-flash-latest` takma adı Google tarafından değişebilir; üretimde sabit
+   bir model adı verin ve `eval` ile doğrulayın.
+3. **Kota:** Ücretsiz Gemini kotası düşük ve yavaştır (testte 8–40 sn). Aşılırsa yedekler devreye
+   girer, ancak ücretsiz OpenRouter modelleri de sık 429 verir ve Türkçe kaliteleri düşüktür.
+   Gerçek trafikte Gemini faturalı plana geçin.
+   Eval: birincil retrieval 34/34 (eşik 0.62 konu dışını %100 ayırıyor); yedek e5 30/34.
+4. **Eşik:** `MIN_SCORE` değerini `eval/run_eval.py` önerisine göre ayarlayın.
+5. **Hız sınırı** süreç içidir; birden çok instance'ta toplam sınır ≈ ayar × instance.
+   Sıkı sınır için Cloud Armor / Redis kullanın.
+6. **KVKK:** Varsayılan olarak soru metni loglanmaz (`LOG_QUESTIONS=false`). Açarsanız aydınlatma
+   metni ekleyin. Sorular Google ve (yedekte) OpenRouter'a iletilir; ücretsiz OpenRouter modellerinde
+   sağlayıcı istemleri saklayabilir.
+7. Pinecone index'i `deletion_protection: enabled` ile oluşturulur; silmek için önce konsoldan kapatın.
+8. İçerik güncellemesi: `python -m kusvet.scrape && python -m kusvet.index` (namespace yeniden yazılır).

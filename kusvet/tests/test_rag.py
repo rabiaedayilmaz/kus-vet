@@ -1,0 +1,135 @@
+import pytest
+
+from kusvet import gemini, openrouter, rag, store
+from kusvet.http import UpstreamError
+
+HIT = {"id": "x-0", "score": 0.8, "page_slug": "toxicoses-of-pet-birds",
+       "title": "Toxicoses of Pet Birds", "section": "PTFE", "subsection": "",
+       "url": "https://example.invalid/tox#v1", "text": "PTFE fumes are toxic to birds."}
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    calls = {"gen": [], "fallback": []}
+    monkeypatch.setattr(gemini, "embed", lambda texts, task, **kw: [[0.1] * 4 for _ in texts])
+    monkeypatch.setattr(store, "query", lambda vec, k: [dict(HIT)])
+    monkeypatch.setattr(gemini, "generate",
+                        lambda s, u: calls["gen"].append(u) or "PTFE dumanı zehirlidir [1].")
+    monkeypatch.setattr(openrouter, "generate",
+                        lambda s, u, **k: calls["fallback"].append(u) or ("Yedek cevap [1].", "m"))
+    return calls
+
+
+def test_answer_with_sources(fake):
+    r = rag.ask("Teflon tava dumanı kuşlara zarar verir mi?")
+    assert r["answered"] and r["sources"][0]["refs"] == [1]
+    assert r["emergency"]  # "teflon" acil kelime listesinde
+    assert "BAĞLAM" in fake["gen"][0]
+
+
+def test_below_threshold_skips_llm(fake, monkeypatch):
+    monkeypatch.setattr(store, "query", lambda vec, k: [{**HIT, "score": 0.1}])
+    r = rag.ask("Bitcoin fiyatı ne olur?")
+    assert not r["answered"] and r["sources"] == [] and fake["gen"] == []
+
+
+def test_declined_answer_has_no_sources(fake, monkeypatch):
+    monkeypatch.setattr(gemini, "generate", lambda s, u: "Kaynağımda bu konuda bilgi bulamadım.")
+    r = rag.ask("Kuşum hangi renk olmalı?")
+    assert not r["answered"] and r["sources"] == []
+
+
+def test_fallback_when_gemini_fails(fake, monkeypatch):
+    def boom(s, u):
+        raise UpstreamError("gemini", 429, "quota")
+    monkeypatch.setattr(gemini, "generate", boom)
+    r = rag.ask("Teflon kuşlar için tehlikeli mi?")
+    assert r["answer"].startswith("Yedek cevap") and fake["fallback"]
+
+
+def test_doses_are_redacted(fake, monkeypatch):
+    monkeypatch.setattr(gemini, "generate",
+                        lambda s, u: "Veteriner 20 mg/kg verebilir [1]. Günde 2 damla.")
+    r = rag.ask("Kuşuma hangi ilaç verilir?")
+    assert "mg/kg" not in r["answer"] and "2 damla" not in r["answer"]
+    assert rag.DOSE_REPLACEMENT in r["answer"]
+
+
+def test_emergency_detection_turkish_case():
+    assert rag.is_emergency("KUŞUM NEFES ALAMIYOR")
+    assert rag.is_emergency("Kuşum KANIYOR")
+    assert not rag.is_emergency("Kuşum için hangi oyuncak iyi?")
+
+
+def test_cache():
+    c = rag.TTLCache(2, 60)
+    c.set("a", {"v": 1}); c.set("b", {"v": 2}); c.set("c", {"v": 3})
+    assert c.get("a") is None and c.get("c") == {"v": 3}
+
+
+def test_timeout_is_not_retried(monkeypatch):
+    import httpx
+    from kusvet import http
+    calls = []
+
+    class C:
+        def request(self, *a, **k):
+            calls.append(1)
+            raise httpx.ReadTimeout("slow")
+    monkeypatch.setattr(http, "client", lambda: C())
+    with pytest.raises(UpstreamError):
+        http.request("gemini", "POST", "https://x.invalid", headers={}, retry_timeouts=False)
+    assert len(calls) == 1
+
+
+def test_fallback_chain_moves_to_next_model(monkeypatch):
+    from kusvet import config as C
+    tried = []
+
+    def one(model, s, u, t, timeout=None):
+        tried.append(model)
+        if model == "a":
+            raise UpstreamError("openrouter", 429, "rate limited")
+        return "ok"
+    monkeypatch.setattr(C, "FALLBACK_MODELS", ["a", "b"])
+    monkeypatch.setattr(openrouter, "_one", one)
+    assert openrouter.generate("s", "u") == ("ok", "b") and tried == ["a", "b"]
+
+
+def test_retrieval_falls_back_to_backup_index(fake, monkeypatch):
+    def down(*a, **k):
+        raise UpstreamError("gemini", 429, "quota")
+    monkeypatch.setattr(gemini, "embed", down)
+    monkeypatch.setattr(store, "embed", lambda texts, t, **k: [[0.2] * 4])
+    seen = {}
+    monkeypatch.setattr(store, "query",
+                        lambda vec, k, index="kusvet": seen.update(index=index) or [{**HIT, "score": 0.9}])
+    r = rag.ask("Teflon kuşlar için tehlikeli mi?")
+    assert r["answered"] and seen["index"] == rag.C.BACKUP_INDEX
+
+
+def test_all_llms_down_returns_sources(fake, monkeypatch):
+    def down(*a, **k):
+        raise UpstreamError("x", 503, "down")
+    monkeypatch.setattr(gemini, "generate", down)
+    monkeypatch.setattr(openrouter, "generate", down)
+    r = rag.ask("Teflon kuşlar için tehlikeli mi?")
+    assert r["degraded"] and not r["answered"] and r["sources"] and r["answer"] == rag.SOURCES_ONLY
+
+
+def test_everything_down_still_answers(fake, monkeypatch):
+    def down(*a, **k):
+        raise UpstreamError("x", 503, "down")
+    monkeypatch.setattr(gemini, "embed", down)
+    monkeypatch.setattr(store, "embed", down)
+    r = rag.ask("Kuşum nefes alamıyor")
+    assert r["degraded"] and r["emergency"] and r["answer"] == rag.UNAVAILABLE
+
+
+def test_fallback_chain_respects_deadline(monkeypatch):
+    import time
+    from kusvet import config as C
+    monkeypatch.setattr(C, "FALLBACK_MODELS", ["a", "b"])
+    monkeypatch.setattr(openrouter, "_one", lambda *a, **k: pytest.fail("çağrılmamalı"))
+    with pytest.raises(UpstreamError):
+        openrouter.generate("s", "u", deadline=time.monotonic() + 1)

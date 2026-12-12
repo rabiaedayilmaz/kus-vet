@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KuşVet · Evcil kuş sağlığı asistanı</title>
+<meta name="description" content="Evcil kuş sağlığı hakkında Türkçe sorular sorun. Cevaplar MSD Veterinary Manual (Pet Birds) içeriğine dayanır ve kaynak bağlantılarıyla gelir.">
+<meta name="theme-color" content="#1f5f4a">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <img src="/static/favicon.svg" alt="" width="40" height="40">
+    <div>
+      <h1>KuşVet</h1>
+      <p class="tag">Evcil kuş sağlığı için kaynaklı Türkçe bilgi</p>
+    </div>
+  </header>
+
+  <p class="intro">Kuşunuzun sağlığıyla ilgili sorunuzu yazın. Cevaplar yalnızca
+    <em>MSD Veterinary Manual – Pet Birds</em> içeriğine dayanır; her cevapta okuyabileceğiniz
+    kaynak bölümleri gösterilir.</p>
+
+  <form id="form" class="ask" autocomplete="off">
+    <label for="q" class="sr">Sorunuz</label>
+    <textarea id="q" name="q" rows="3" maxlength="1000" required
+      placeholder="Örn: Muhabbet kuşum kusuyor, dışkısında sindirilmemiş tohum var. Ne olabilir?"></textarea>
+    <div class="row">
+      <span id="count" class="muted" aria-live="polite">0 / 1000</span>
+      <button id="btn" type="submit">Sor</button>
+    </div>
+  </form>
+
+  <div class="chips" id="examples" aria-label="Örnek sorular">
+    <button type="button" class="chip">Teflon tava dumanı kuşlara zarar verir mi?</button>
+    <button type="button" class="chip">Kuşum kendi tüylerini yoluyor, neden?</button>
+    <button type="button" class="chip">Kuşu tohumdan pelete nasıl geçiririm?</button>
+    <button type="button" class="chip">Papağan hastalığı insanlara bulaşır mı?</button>
+  </div>
+
+  <section id="result" class="result" aria-live="polite" hidden>
+    <div id="emergency" class="alert" role="alert" hidden></div>
+    <div id="answer" class="answer"></div>
+    <div id="sources" class="sources" hidden>
+      <h2>Kaynağı okuyun</h2>
+      <ol id="srclist"></ol>
+    </div>
+    <p id="disclaimer" class="disclaimer"></p>
+  </section>
+
+  <footer>
+    <p><strong>KuşVet veteriner hekimin yerini tutmaz.</strong> Acil bir durumda hemen kuş bakan
+      (egzotik/avian) bir veterinere başvurun.</p>
+    <p>Kaynak: <a href="https://www.msdvetmanual.com/exotic-and-laboratory-animals/pet-birds"
+      target="_blank" rel="noopener">MSD Veterinary Manual – Pet Birds</a>, © Merck &amp; Co., Inc.,
+      Rahway, NJ, USA. KuşVet bu kuruluşla bağlantılı değildir.</p>
+    <p>Gizlilik: Sorularınız cevap üretmek için Google Gemini'ye (aksaklıkta yedek olarak OpenRouter'a) gönderilir. Sorunuza kişisel
+      bilgi (ad, telefon, adres) yazmayın.</p>
+  </footer>
+</main>
+</body>
+</html>
