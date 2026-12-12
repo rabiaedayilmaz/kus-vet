@@ -1,0 +1,27 @@
+# Render Blueprint: Dashboard → New → Blueprint → bu depoyu seçin.
+# Gizli anahtarlar (sync: false) ilk kurulumda Render arayüzünde sorulur; depoya yazılmaz.
+services:
+  - type: web
+    name: kusvet
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./kusvet/Dockerfile
+    dockerContext: ./kusvet
+    healthCheckPath: /healthz
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - kusvet/**
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      # Ücretsiz plan: 512 MB / 0.1 CPU. Tek süreç: hız sınırı ve önbellek tutarlı kalır.
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: PROXY_HOPS
+        value: "1"

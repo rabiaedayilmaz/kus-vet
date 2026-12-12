@@ -68,6 +68,15 @@ curl localhost:8000/readyz       # {"ok": true, "vectors": N, ...}
 İmaj ~150 MB: yalnızca FastAPI + httpx (torch/model yok), root olmayan kullanıcı, salt-okunur FS,
 HEALTHCHECK dahil.
 
+### Render (ücretsiz)
+Depo kökündeki `render.yaml` hazır bir Blueprint'tir:
+1. https://dashboard.render.com → **New → Blueprint** → GitHub deposunu bağlayın.
+2. İstenince `GEMINI_API_KEY`, `PINECONE_API_KEY`, `OPENROUTER_API_KEY` değerlerini girin → **Apply**.
+3. Adres: `https://kusvet-XXXX.onrender.com` (`/readyz` ile kontrol edin).
+
+`main`'e her push'ta (`kusvet/` değiştiyse) yeniden dağıtılır. Ücretsiz plan 15 dk istek gelmezse
+uyur; sonraki ilk istek ~1 dk sürer. Hız sınırı ve önbellek bellekte olduğu için uyanınca sıfırlanır.
+
 ### Hugging Face Spaces (Docker Space için PRO abonelik gerekir)
 Bu README'nin başındaki YAML bloğu Space ayarıdır (`sdk: docker`, `app_port: 8000`).
 Space deposunun kökü bu `kusvet/` klasörüdür; GitHub deposundan yalnızca bu klasör gönderilir:
