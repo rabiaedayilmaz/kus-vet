@@ -52,6 +52,7 @@ uv venv --python 3.11 .venv && uv pip install -p .venv -r requirements-dev.txt
 cp .env.example .env          # ya da anahtarları repo kökündeki ../.env içine koy
 .venv/bin/python -m kusvet.scrape            # data/raw + data/chunks.jsonl  (--offline: kayıtlı HTML'den)
 .venv/bin/python -m kusvet.index             # iki Pinecone index'i oluşturur ve doldurur (--only primary|backup)
+LLM_MAX_OUTPUT_TOKENS=8000 .venv/bin/python -m kusvet.images   # kusvet/images.json: bölüm görselleri + Türkçe başlık
 .venv/bin/python -m eval.run_eval            # hit@k ve önerilen MIN_SCORE  (backup: BACKUP_MIN_SCORE)
 .venv/bin/python -m pytest -q                # birim/API testleri (dış servise gitmez)
 .venv/bin/uvicorn app:app --port 8000        # http://localhost:8000
@@ -125,4 +126,5 @@ Anahtarları env değil **Secret Manager** ile verin. `PORT` Cloud Run tarafınd
    metni ekleyin. Sorular Google ve (yedekte) OpenRouter'a iletilir; ücretsiz OpenRouter modellerinde
    sağlayıcı istemleri saklayabilir.
 7. Pinecone index'i `deletion_protection: enabled` ile oluşturulur; silmek için önce konsoldan kapatın.
-8. İçerik güncellemesi: `python -m kusvet.scrape && python -m kusvet.index` (namespace yeniden yazılır).
+8. İçerik güncellemesi: `python -m kusvet.scrape && python -m kusvet.index && python -m kusvet.images` (namespace yeniden yazılır; yalnızca yeni görseller çevrilir).
+9. Görseller kopyalanmaz; MSD'nin adresinden (edge.sitecorecloud.io, CSP'de izinli), emeği geçen kişiyle ve kaynak bağlantısıyla gösterilir. Cevap yalnızca atıf yapılan bölümlerin görsellerini (en fazla 2) içerir; otopsi/tümör gibi hassas görüntüler bulanık gelir.

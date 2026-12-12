@@ -35,7 +35,7 @@ per_min = SlidingWindow(C.RATE_LIMIT_PER_MIN, 60)
 per_day = SlidingWindow(C.RATE_LIMIT_PER_DAY, 86400)
 global_min = SlidingWindow(C.GLOBAL_LIMIT_PER_MIN, 60)
 
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://edge.sitecorecloud.io; "
        "connect-src 'self'; base-uri 'none'; form-action 'self'; "
        "frame-ancestors " + (C.FRAME_ANCESTORS or "'none'"))
 SEC_HEADERS = {

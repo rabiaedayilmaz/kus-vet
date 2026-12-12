@@ -110,6 +110,56 @@ def parse(html: str, url: str):
     return out
 
 
+IMG_BOX = re.compile(r"TopicImage_topicImageContainer__")
+IMG_HOST = "https://edge.sitecorecloud.io/"
+
+
+def images(html: str, url: str) -> list[dict]:
+    """Sayfa içi konu görsellerini, bulundukları bölümle (h2) birlikte çıkarır.
+    Bölüm adı parse() ile aynı kurala göre üretilir; böylece chunk'lara bağlanır."""
+    soup = BeautifulSoup(html, "html.parser")
+    pages = {}  # görsel adı -> MSD multimedia sayfası (JSON-LD)
+    for s in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(s.string or "")
+        except ValueError:
+            continue
+        for im in data.get("image", []) if isinstance(data, dict) else []:
+            if isinstance(im, dict) and im.get("name") and im.get("url"):
+                pages[clean(im["name"])] = im["url"]
+    root = soup.find("main") or soup.body or soup
+    slug = url.rsplit("/", 1)[-1]
+    sec, out, seen = "", [], set()
+    for el in root.find_all(lambda t: t.name == "h2" or IMG_BOX.search(" ".join(t.get("class") or []))):
+        if el.find_parent(class_=CHROME):
+            continue
+        if el.name == "h2":
+            name = clean(el.get_text(" "))
+            sec = f"{sec} {name}" if name.startswith("(") and sec else name
+            continue
+        img = next((i for i in el.find_all("img") if i.get("src", "").startswith(IMG_HOST)), None)
+        if img is None:
+            continue
+        src = img["src"].split("?", 1)[0]
+        if src in seen:
+            continue
+        seen.add(src)
+        head = el.find(class_=re.compile(r"TopicImage_topicImageTitle__"))
+        desc = el.find(class_=re.compile(r"TopicImage_mediaPrintDescription__"))
+        cred = el.find(class_=re.compile(r"TopicImage_description__"))
+        title = clean(head.get_text(" ")) if head else clean(img.get("alt", ""))
+        out.append({
+            "page_slug": slug,
+            "section": sec,
+            "src": src + "?mw=750&thn=0&sc_lang=en",
+            "title": title,
+            "caption": clean(desc.get_text(" ")) if desc else "",
+            "credit": clean(cred.get_text(" ")) if cred else "",
+            "page": pages.get(title, url),
+        })
+    return out
+
+
 def main():
     """--offline: data/raw altındaki kayıtlı HTML'den yeniden chunk üret (siteye gitmez)."""
     offline = "--offline" in sys.argv

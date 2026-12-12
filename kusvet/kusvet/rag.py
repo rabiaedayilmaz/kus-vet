@@ -7,7 +7,7 @@ import time
 from collections import OrderedDict
 
 from . import config as C
-from . import gemini, openrouter, store
+from . import gemini, images, openrouter, store
 from .http import UpstreamError
 
 log = logging.getLogger("kusvet.rag")
@@ -189,11 +189,15 @@ def label_of(h: dict) -> str:
     return " › ".join(x for x in [h.get("title"), h.get("section"), h.get("subsection")] if x)
 
 
+def cited_refs(answer: str) -> set[int]:
+    return {int(n) for g in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", answer)
+            for n in g.split(",")}
+
+
 def sources_of(hits: list[dict], answer: str) -> list[dict]:
     """Bağlam numaralarını koruyarak kaynakları URL'ye göre birleştir.
     Cevapta atıf varsa yalnızca atıf yapılanlar, yoksa tümü döner."""
-    cited = {int(n) for g in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", answer)
-             for n in g.split(",")}
+    cited = cited_refs(answer)
     out: dict[str, dict] = {}
     for i, h in enumerate(hits, 1):
         if cited and i not in cited:
@@ -270,7 +274,8 @@ def ask(question: str) -> dict:
                 res = _result(NO_ANSWER, [], emergency, answered=False)
             else:
                 answer = clean_answer(redact_doses(raw))
-                res = _result(answer, sources_of(hits, answer), emergency, answered=True)
+                res = _result(answer, sources_of(hits, answer), emergency, answered=True,
+                              imgs=images.for_hits(hits, cited_refs(answer)))
 
     log.info("ask", extra={"event": "ask", "answered": res["answered"], "mode": mode,
                            "emergency": emergency, "retriever": backend, "best_score": best,
@@ -283,12 +288,13 @@ def ask(question: str) -> dict:
 
 
 def _result(answer: str, sources: list, emergency: bool, answered: bool,
-            degraded: bool = False) -> dict:
+            degraded: bool = False, imgs: list | None = None) -> dict:
     return {
         "answer": answer,
         "answered": answered,
         "degraded": degraded,
         "sources": sources,
+        "images": imgs or [],
         "emergency": emergency,
         "emergency_message": EMERGENCY_MSG if emergency else None,
         "disclaimer": DISCLAIMER,

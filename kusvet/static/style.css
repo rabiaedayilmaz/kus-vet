@@ -45,6 +45,19 @@ button { font: inherit; cursor: pointer; }
 .answer p { margin: 0 0 .7rem; }
 .answer ul { margin: 0 0 .7rem; padding-left: 1.2rem; }
 .answer.none { color: var(--muted); }
+.figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 250px)); gap: .8rem;
+  margin: .4rem 0 .6rem; }
+.fig { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.fig .ph { position: relative; display: block; aspect-ratio: 4 / 3; background: var(--line); overflow: hidden; }
+.fig img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fig.blur img { filter: blur(18px); transform: scale(1.1); }
+.fig .reveal { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content;
+  padding: .45rem .8rem; border: 0; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff;
+  font: inherit; font-size: .85rem; cursor: pointer; }
+.fig:not(.blur) .reveal { display: none; }
+.fig figcaption { padding: .5rem .65rem .6rem; font-size: .85rem; }
+.fig figcaption b { display: block; margin-bottom: .15rem; color: var(--ink); }
+.fig figcaption small { display: block; color: var(--muted); margin-top: .25rem; }
 .sources h2 { font-size: 1rem; margin: 1.2rem 0 .4rem; }
 .sources ol { list-style: none; padding: 0; margin: 0; }
 .sources li { padding: .35rem 0; border-top: 1px solid var(--line); font-size: .92rem; }

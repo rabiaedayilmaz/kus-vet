@@ -171,3 +171,45 @@ def test_expand_query_glossary():
 def test_citation_lists_split():
     from kusvet.rag import clean_answer
     assert clean_answer("Olabilir [4, 5].") == "Olabilir [4][5]."
+
+
+IMG = {"page_slug": "p", "section": "S", "src": "https://edge.sitecorecloud.io/x.jpg",
+       "title": "T", "caption": "", "credit": "Dr. X", "page": "https://m/x",
+       "title_tr": "Başlık", "caption_tr": "Açıklama", "sensitive": False}
+
+
+def test_images_only_for_cited_sections(monkeypatch):
+    from kusvet import images
+    other = {**IMG, "section": "Z", "src": "https://edge.sitecorecloud.io/z.jpg"}
+    monkeypatch.setattr(images, "load_all", lambda: [IMG, other])
+    images._by_section.cache_clear()
+    hits = [{"page_slug": "p", "section": "Z"}, {"page_slug": "p", "section": "S"}]
+    got = images.for_hits(hits, {2})
+    assert [g["src"] for g in got] == [IMG["src"]] and got[0]["ref"] == 2
+    assert got[0]["title"] == "Başlık"
+    assert images.for_hits(hits, set()) == []  # atıf yoksa görsel yok
+    assert images.for_hits(hits, {9}) == []
+    images._by_section.cache_clear()
+
+
+def test_scrape_images_keeps_section_and_credit():
+    from kusvet.scrape import images
+    html = """<main><h2>Gout of Pet Birds</h2><p>text</p>
+    <div class="TopicImage_topicImageContainer__a"><span class="TopicImage_topicImageTitle__b">Gout, budgerigar</span>
+    <img src="data:image/gif;base64,AA"/><noscript><img alt="Gout" src="https://edge.sitecorecloud.io/m/gout.jpg?mw=1920"/></noscript>
+    <div class="TopicImage_mediaPrintDescription__c"><p>Articular gout.</p></div>
+    <div class="TopicImage_description__d"><p>Courtesy of Dr. Bob Monaco.</p></div></div></main>"""
+    [im] = images(html, "https://x/misc")
+    assert im["section"] == "Gout of Pet Birds" and im["title"] == "Gout, budgerigar"
+    assert im["src"].startswith("https://edge.sitecorecloud.io/m/gout.jpg?")
+    assert im["caption"] == "Articular gout." and im["credit"] == "Courtesy of Dr. Bob Monaco."
+
+
+def test_answer_includes_images_of_cited_section(fake, monkeypatch):
+    from kusvet import images
+    img = {**IMG, "page_slug": HIT["page_slug"], "section": HIT["section"]}
+    monkeypatch.setattr(images, "load_all", lambda: [img])
+    images._by_section.cache_clear()
+    r = rag.ask("Teflon dumanı muhabbet kuşuna zarar verir mi acaba?")
+    assert [i["src"] for i in r["images"]] == [img["src"]]
+    images._by_section.cache_clear()
