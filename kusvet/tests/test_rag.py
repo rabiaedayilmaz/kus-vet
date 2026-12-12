@@ -247,7 +247,7 @@ def test_english_decline_and_cache_is_per_language(fake, monkeypatch):
     monkeypatch.setattr(gemini, "generate",
                         lambda s, u, **k: "I could not find information on this in my source.")
     r = rag.ask("What color should my bird be?", lang="en")
-    assert not r["answered"] and r["answer"] == rag.TEXT["en"]["no_answer"]
+    assert not r["answered"] and r["answer"] == rag.TEXT["en"]["not_covered"]
     assert rag.ask("What color should my bird be?", lang="tr")["cached"] is False
 
 
@@ -273,3 +273,22 @@ def test_images_use_english_titles_for_en(monkeypatch):
     assert images.for_hits(hits, {1}, "en")[0]["title"] == "T"
     assert images.for_hits(hits, {1})[0]["title"] == "Başlık"
     images._by_section.cache_clear()
+
+
+def test_off_topic_and_not_covered_get_distinct_messages(fake, monkeypatch):
+    monkeypatch.setattr(gemini, "generate", lambda s, u, **k: "Bu soru evcil kuşlarla ilgili değil.")
+    r = rag.ask("Köpeğim kusuyor ne yapayım?")
+    assert not r["answered"] and r["answer"] == rag.OFF_TOPIC and not r["sources"]
+    monkeypatch.setattr(gemini, "generate", lambda s, u, **k: "Kaynağımda bu konuda bilgi bulamadım.")
+    assert rag.ask("Kuşumu her gün yıkamalı mıyım?")["answer"] == rag.NOT_COVERED
+
+
+def test_long_answer_mentioning_missing_info_is_kept(fake, monkeypatch):
+    long = ("Kaynak bu türe özel bilgi vermiyor; bu yüzden kesin bilgi bulamadım ama genel olarak "
+            "küçük kuşların ömrü büyük kuşlardan daha kısadır ve iyi bakımla uzar [1].")
+    monkeypatch.setattr(gemini, "generate", lambda s, u, **k: long)
+    assert rag.ask("Muhabbet kuşu kaç yıl yaşar?")["answered"]
+
+
+def test_prompt_handles_reversed_questions():
+    assert "peletten tohuma" in rag.SYSTEM and "pellets to seeds" in rag.SYSTEM_EN
