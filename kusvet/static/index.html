@@ -45,16 +45,11 @@
     <button type="button" class="chip">Kuşumda kursak mantarı olabilir mi?</button>
   </div>
 
-  <section id="result" class="result" aria-live="polite" hidden>
-    <div id="emergency" class="alert" role="alert" hidden></div>
-    <div id="answer" class="answer"></div>
-    <div id="figs" class="figs" hidden></div>
-    <div id="sources" class="sources" hidden>
-      <h2 data-i18n="sources">Kaynağı okuyun</h2>
-      <ol id="srclist"></ol>
-    </div>
-    <p id="disclaimer" class="disclaimer"></p>
-  </section>
+  <div id="threadbar" class="threadbar" hidden>
+    <span class="muted" data-i18n="saved">Sohbetiniz yalnızca bu tarayıcıda saklanır.</span>
+    <button id="clear" type="button" class="linkbtn" data-i18n="clear">Yeni sohbet</button>
+  </div>
+  <div id="thread" class="thread" aria-live="polite"></div>
 
   <footer>
     <p data-i18n-html="foot1"><strong>KuşVet veteriner hekimin yerini tutmaz.</strong> Acil bir durumda hemen kuş bakan

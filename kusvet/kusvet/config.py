@@ -62,6 +62,16 @@ LLM_BUDGET = float(_env("LLM_BUDGET", "50"))
 # Gemini 3 "düşünme" seviyesi (low/medium/high). Boş: model varsayılanı (yavaş).
 GEMINI_THINKING_LEVEL = _env("GEMINI_THINKING_LEVEL", "low")
 LLM_MAX_OUTPUT_TOKENS = int(_env("LLM_MAX_OUTPUT_TOKENS", "2048"))
+# Aramadan önce soruyu hızlı bir modelle İngilizce arama sorgusuna çevir: sorulan şey +
+# ait olduğu genel grup (ör. belirli bir ürün -> maruziyet/zehir grubu). Hata olursa atlanır.
+QUERY_REWRITE = _bool("QUERY_REWRITE", True)
+REWRITE_MODEL = _env("REWRITE_MODEL", "gemini-flash-lite-latest")
+REWRITE_TIMEOUT = float(_env("REWRITE_TIMEOUT", "6"))
+# Grup sorgusu her soruya kuş terimi kattığından skorları yükseltir; konu içi kararı için ayrı eşik.
+# Konu dışı sorularla ölçülene kadar kapalı (1.01): karar yalnızca asıl sorunun skoruyla verilir.
+REWRITE_MIN_SCORE = float(_env("REWRITE_MIN_SCORE", "1.01"))
+# Yedek (e5) index için grup sorgusu eşiği ölçülmedi: varsayılanda karar yalnızca asıl sorudan.
+BACKUP_REWRITE_MIN_SCORE = float(_env("BACKUP_REWRITE_MIN_SCORE", "1.01"))
 
 # ---- Yedek LLM: OpenRouter (Gemini hata/kota durumunda) ----
 OPENROUTER_API_KEY = _env("OPENROUTER_API_KEY", "", "OPEN_ROUTER_LLM_KEY")

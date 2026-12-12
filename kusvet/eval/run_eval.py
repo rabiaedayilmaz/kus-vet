@@ -24,7 +24,7 @@ rows = [json.loads(line) for line in
         (Path(__file__).parent / FILE).open(encoding="utf-8")]
 pos, neg, hit = [], [], 0
 for r in rows:
-    all_hits, _, _ = retrieve(r["q"], bulk=True, backend=BACKEND)
+    all_hits, passed, _ = retrieve(r["q"], bulk=True, backend=BACKEND)
     best = all_hits[0]["score"] if all_hits else 0.0
     slugs = [h["page_slug"] for h in all_hits]
     if r["expect"]:
@@ -35,7 +35,7 @@ for r in rows:
     else:
         neg.append(best)
         tag = "NEG "
-    flag = "" if (best >= THRESH) == bool(r["expect"]) else "  <- eşik yanlış"
+    flag = "" if bool(passed) == bool(r["expect"]) else "  <- eşik yanlış"
     print(f"{tag} {best:.3f} {r['q'][:60]:<60} -> {slugs[:2]}{flag}")
     time.sleep(1.0)  # ücretsiz kota
 

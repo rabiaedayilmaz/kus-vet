@@ -292,3 +292,79 @@ def test_long_answer_mentioning_missing_info_is_kept(fake, monkeypatch):
 
 def test_prompt_handles_reversed_questions():
     assert "peletten tohuma" in rag.SYSTEM and "pellets to seeds" in rag.SYSTEM_EN
+
+
+def test_retrieve_merges_rewritten_group_query(monkeypatch):
+    """Dinamik gruplama: asıl soru ve LLM'in yazdığı grup sorgusu ayrı aranır, sonuçlar birleşir."""
+    monkeypatch.setattr(rag.C, "QUERY_REWRITE", True)
+    monkeypatch.setattr(rag.C, "MIN_SCORE", 0.62)
+    monkeypatch.setattr(rag.C, "REWRITE_MIN_SCORE", 0.70)
+    rag.rewrite_query.cache_clear()
+    monkeypatch.setattr(rag.gemini, "generate",
+                        lambda system, user, **kw: "bleach household fumes aerosols toxic")
+    seen = []
+    monkeypatch.setattr(rag.gemini, "embed",
+                        lambda texts, task, bulk=False: seen.extend(texts) or [[0.0], [1.0]])
+    by_vec = {0.0: [{"id": "a", "score": 0.55}, {"id": "b", "score": 0.50}],
+              1.0: [{"id": "b", "score": 0.70}, {"id": "c", "score": 0.64}]}
+    monkeypatch.setattr(rag.store, "query", lambda v, k, **kw: by_vec[v[0]])
+    hits, ok, backend = rag.retrieve("odada çamaşır suyu kullandım zararlı mı")
+    rag.rewrite_query.cache_clear()
+    assert len(seen) == 2 and seen[1].startswith("bleach")
+    assert [h["id"] for h in hits] == ["b", "c", "a"] and hits[0]["score"] == 0.70
+    assert [h["id"] for h in ok] == ["b", "c"] and backend == "primary"
+
+
+def test_rewrite_failure_falls_back_to_plain_query(monkeypatch):
+    monkeypatch.setattr(rag.C, "QUERY_REWRITE", True)
+    rag.rewrite_query.cache_clear()
+
+    def boom(*a, **kw):
+        raise rag.UpstreamError("gemini", 503, "yoğun")
+    monkeypatch.setattr(rag.gemini, "generate", boom)
+    assert rag.rewrite_query("kuşum hapşırıyor") is None
+    rag.rewrite_query.cache_clear()
+
+
+def test_prompt_answers_from_broader_group_without_fixed_examples():
+    for lang, phrase in (("tr", "ait olduğu\n     genel grubu"), ("en", "broader group it belongs to")):
+        assert phrase in rag.TEXT[lang]["system"]
+    assert "çamaşır" not in rag.TEXT["tr"]["system"]
+
+
+def test_second_look_when_model_declines_despite_hits(fake, monkeypatch):
+    """Arama ilgili bölüm bulduysa ilk ret son söz değildir: ikinci bakışta cevap gelirse o gösterilir."""
+    calls = []
+
+    def gen(system, user):
+        calls.append(system)
+        if len(calls) == 1:
+            return "Kaynağımda bu konuda bilgi bulamadım.", "m1"
+        return "Kaynağım bu ürünü özel olarak anmıyor, ancak ev içi dumanlar zararlı olabilir [1].", "m2"
+    monkeypatch.setattr(rag, "generate", gen)
+    r = rag.ask("odada çamaşır suyu kullandım zararlı mı")
+    assert r["answered"] and "dumanlar" in r["answer"]
+    assert len(calls) == 2 and "EK TALİMAT" in calls[1]
+
+
+def test_second_look_keeps_refusal_when_still_declined(fake, monkeypatch):
+    monkeypatch.setattr(rag, "generate", lambda s, u: ("Kaynağımda bu konuda bilgi bulamadım.", "m"))
+    r = rag.ask("kuşumu nasıl yıkarım")
+    assert not r["answered"] and r["answer"] == rag.NOT_COVERED
+
+
+def test_rewrite_scores_need_their_own_higher_threshold(monkeypatch):
+    """Grup sorgusu konu dışı soruların skorunu da yükseltir: tek başına MIN_SCORE'u geçmesi yetmez."""
+    monkeypatch.setattr(rag.C, "QUERY_REWRITE", True)
+    monkeypatch.setattr(rag.C, "MIN_SCORE", 0.62)
+    monkeypatch.setattr(rag.C, "REWRITE_MIN_SCORE", 0.70)
+    rag.rewrite_query.cache_clear()
+    monkeypatch.setattr(rag.gemini, "generate", lambda system, user, **kw: "cat not drinking water")
+    monkeypatch.setattr(rag.gemini, "embed", lambda texts, task, bulk=False: [[0.0], [1.0]])
+    scores = {0.0: 0.58, 1.0: 0.66}
+    monkeypatch.setattr(rag.store, "query", lambda v, k, **kw: [{"id": str(v[0]), "score": scores[v[0]]}])
+    assert rag.retrieve("kedim su içmiyor")[1] == []
+    scores[1.0] = 0.72  # grup sorgusu kendi eşiğini geçerse konu içi sayılır
+    rag.rewrite_query.cache_clear()
+    assert [h["score"] for h in rag.retrieve("kuşum su içmiyor")[1]] == [0.72]
+    rag.rewrite_query.cache_clear()

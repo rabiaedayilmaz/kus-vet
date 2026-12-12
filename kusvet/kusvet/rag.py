@@ -1,5 +1,6 @@
 """Soru -> embedding -> Pinecone -> eşik -> Gemini (yalnızca bağlam) -> cevap + kaynaklar."""
 import hashlib
+from functools import lru_cache
 import logging
 import re
 import threading
@@ -37,7 +38,15 @@ KURALLAR:
      veterinere yönlendir.
    - Kaynak genel bilgi veriyorsa (ör. "evcil kuşlar 20-80 yıl yaşar") bunu sorulan türe veya duruma
      özelmiş gibi sunma; "Kaynak bu türe özel bilgi vermiyor, genel olarak ..." diye belirt.
-   Soru evcil kuşlarla ilgili ama kaynaklar bu konuya hiç değinmiyorsa (konuyla ilgisiz genel bakım
+   - Kaynak sorulan belirli şeyi (ürün, madde, yiyecek, eşya, durum) adıyla anmıyor ama ait olduğu
+     genel grubu ve bu grubun kuşlara etkisini anlatıyorsa REDDETME: "Kaynağım <sorulan şey>
+     hakkında özel bilgi vermiyor, ancak ..." diye başla; kaynağın o grup hakkında söylediklerini,
+     belirtileri ve ne zaman veterinere gidileceğini anlat. Genel bakım, hijyen veya beslenme
+     bilgisi "aynı grup" sayılmaz: kaynak sorulan şeyden ya da aynı türden şeylerin kuşa etkisinden
+     söz etmiyorsa bu madde geçerli değildir. Sorunun altındaki KONU GRUBU satırı, sorulan şeyin ait
+     olduğu grubu gösteren bir arama ipucudur; grubu tanımak için kullan, ama kaynak değildir: ondan
+     bilgi alma, ona atıf yapma.
+   Soru evcil kuşlarla ilgili ama kaynaklarda ne bu konu ne de aynı gruptan bir şey varsa (konuyla ilgisiz genel bakım
    bilgileriyle cevap uydurma) YALNIZCA şunu yaz:
    "Kaynağımda bu konuda bilgi bulamadım."
    Soru evcil kuşlarla hiç ilgili değilse (ör. köpek, kedi, insan sağlığı veya alakasız konu)
@@ -93,7 +102,16 @@ RULES:
    - If the sources give general information (e.g. "pet birds live 20-80 years"), do not present it as
      specific to the species or situation asked about; say "The source gives no specific figure for
      this species; in general ...".
-   If the question is about pet birds but the sources do not cover the topic at all (do not pad an
+   - If the sources do not name the specific thing asked about (product, substance, food, object,
+     situation) but do describe the broader group it belongs to and how that group affects birds,
+     do NOT refuse: start with "My source does not mention <the thing asked> specifically, but ..."
+     and explain what the sources say about that group, the signs to watch for and when to see a
+     vet. General care, hygiene or nutrition facts do not count as "the same group": if the sources
+     say nothing about the thing asked or about how things of the same kind affect birds, this
+     point does not apply. The TOPIC GROUP line under the question is a search hint naming the group
+     the thing asked about belongs to; use it to recognise the group, but it is not a source: take no
+     facts from it and never cite it.
+   If the question is about pet birds but the sources cover neither the topic nor anything in the same group (do not pad an
    answer with unrelated general care facts), write ONLY:
    "I could not find information on this in my source."
    If the question is not about pet birds at all (e.g. dogs, cats, human health or unrelated topics),
@@ -108,13 +126,23 @@ EXAMPLE FORMAT (template only; take the content from the sources):
 
 TEXT = {
     "tr": {
-        "system": SYSTEM, "labels": ("KAYNAK METİNLER", "SORU"), "no_answer": NO_ANSWER,
+        "system": SYSTEM, "labels": ("KAYNAK METİNLER", "SORU", "KONU GRUBU"),
+        "second_look": ("\n\nEK TALİMAT: Kaynak metinler bu soru için arama ile seçildi. Soruyu bir "
+                        "evcil kuş sahibinin gerçek endişesi olarak düşün: kaynaklarda sorulan şeyle, "
+                        "ait olduğu grupla ya da ilgili riskler, belirtiler veya korunma yollarıyla "
+                        "ilgili bilgi varsa onu 7. kurala göre anlat. Yalnızca kaynaklarda bunların "
+                        "hiçbiri yoksa ret cümlesini yaz."), "no_answer": NO_ANSWER,
         "decline": DECLINE_MARK, "off_mark": OFF_TOPIC_MARK, "not_covered": NOT_COVERED,
         "off_topic": OFF_TOPIC, "disclaimer": DISCLAIMER, "emergency": EMERGENCY_MSG,
         "dose": "[doz için veterinere danışın]",
     },
     "en": {
-        "system": SYSTEM_EN, "labels": ("SOURCE TEXTS", "QUESTION"),
+        "system": SYSTEM_EN, "labels": ("SOURCE TEXTS", "QUESTION", "TOPIC GROUP"),
+        "second_look": ("\n\nEXTRA INSTRUCTION: The source texts were chosen for this question by "
+                        "search. Treat the question as a real concern of a pet-bird owner: if the "
+                        "sources contain anything about the thing asked, the group it belongs to, or "
+                        "related risks, signs or prevention, explain it under rule 7. Write the refusal "
+                        "sentence only if the sources contain none of these."),
         "no_answer": ("I could not find suitable information for this question in my source. KuşVet "
                       "answers questions about the health and care of pet birds. If your question is "
                       "about your bird, try again with its species and the signs you see (e.g. \"My "
@@ -269,22 +297,70 @@ def expand_query(q: str) -> str:
     return f"{q} ({'; '.join(extra)})" if extra else q
 
 
+REWRITE_PROMPT = """You turn a pet-bird owner's question (Turkish or English) into an English search
+query for the MSD Veterinary Manual - Pet Birds. Write ONE line containing:
+1) the specific thing asked about, in English, with veterinary terms;
+2) the broader group or category it belongs to, as a veterinary manual would describe it
+   (e.g. a specific product -> its class of exposure or toxin; a specific food -> its food group and
+   the nutrition topic; a specific symptom -> the body system and related diseases);
+3) related clinical signs or conditions, if any.
+At most 35 words. No explanation, no quotes, no numbering.
+If the question is not about birds, only translate it literally; do not add bird terms."""
+
+
+@lru_cache(maxsize=512)
+def rewrite_query(q: str) -> str | None:
+    """Soruyu, ait olduğu genel grubu da içeren İngilizce arama sorgusuna çevirir (dinamik
+    gruplama). Kapalıysa ya da model hata verirse None: arama yalnızca asıl soruyla yapılır."""
+    if not C.QUERY_REWRITE:
+        return None
+    try:
+        out = gemini.generate(REWRITE_PROMPT, q, temperature=0.0, model=C.REWRITE_MODEL,
+                              timeout=C.REWRITE_TIMEOUT)
+    except UpstreamError as e:
+        log.warning("sorgu yeniden yazılamadı", extra={"event": "rewrite_fail", "status": e.status})
+        return None
+    line = " ".join(out.split())[:400]
+    return line or None
+
+
+def _merge(results: list[list[dict]], k: int) -> list[dict]:
+    """Birden çok sorgunun sonuçlarını parça kimliğine göre birleştir (en yüksek skor kalır)."""
+    best: dict[str, dict] = {}
+    for hits in results:
+        for h in hits:
+            if h["id"] not in best or h["score"] > best[h["id"]]["score"]:
+                best[h["id"]] = h
+    return sorted(best.values(), key=lambda h: h["score"], reverse=True)[:k]
+
+
 def retrieve(q: str, k: int = C.TOP_K, bulk: bool = False, backend: str = "auto"):
     """(tüm sonuçlar, eşiği geçenler, kullanılan backend).
+    Asıl soru (+sözlük) ve LLM'in yazdığı grup sorgusuyla ayrı ayrı aranır, sonuçlar birleştirilir.
+    Konu içi/dışı kararı: asıl sorunun skoru MIN_SCORE'u ya da grup sorgusunun skoru (daha yüksek)
+    REWRITE_MIN_SCORE'u geçmeli; grup sorgusu her soruya kuş terimi kattığı için ayrı eşik ister.
     backend=auto: Gemini embedding; hata/kota olursa Pinecone barındırılan embedding."""
+    queries = [expand_query(q)]
+    if (rw := rewrite_query(q)) and rw != q:
+        queries.append(rw)
     if backend in ("auto", "primary"):
         try:
-            vec = gemini.embed([expand_query(q)], "RETRIEVAL_QUERY", bulk=bulk)[0]
-            hits = store.query(vec, k)
-            return hits, [h for h in hits if h["score"] >= C.MIN_SCORE], "primary"
+            vecs = gemini.embed(queries, "RETRIEVAL_QUERY", bulk=bulk)
+            res = [store.query(v, k) for v in vecs]
+            limits, used = (C.MIN_SCORE, C.REWRITE_MIN_SCORE), "primary"
         except UpstreamError as e:
             if backend == "primary" or not C.BACKUP_INDEX:
                 raise
             log.warning("birincil retrieval başarısız, yedek index kullanılıyor",
                         extra={"event": "retrieval_fallback", "status": e.status})
-    vec = store.embed([expand_query(q)], "query")[0]
-    hits = store.query(vec, k, index=C.BACKUP_INDEX)
-    return hits, [h for h in hits if h["score"] >= C.BACKUP_MIN_SCORE], "backup"
+            res = None
+    if backend not in ("auto", "primary") or res is None:
+        vecs = store.embed(queries, "query")
+        res = [store.query(v, k, index=C.BACKUP_INDEX) for v in vecs]
+        limits, used = (C.BACKUP_MIN_SCORE, C.BACKUP_REWRITE_MIN_SCORE), "backup"
+    hits = _merge(res, k)
+    on_topic = any(r and r[0]["score"] >= lim for r, lim in zip(res, limits))
+    return hits, ([h for h in hits if h["score"] >= limits[0]] if on_topic else []), used
 
 
 def label_of(h: dict) -> str:
@@ -349,6 +425,12 @@ UNAVAILABLE_T = {"tr": UNAVAILABLE,
                         "without delay.")}
 
 
+def _declined(raw: str, T: dict) -> bool:
+    """Model yalnızca kısa bir 'bilgi bulamadım' cümlesi mi yazdı (konu dışı ret hariç)?"""
+    low = tr_lower(raw)
+    return T["decline"] in low and T["off_mark"] not in low and len(low) < 100
+
+
 def ask(question: str, lang: str = "tr") -> dict:
     """Her zaman bir cevap döner; dış servisler çökse bile kademeli olarak düşer:
     LLM cevabı -> yalnızca kaynak bağlantıları -> genel yönlendirme mesajı."""
@@ -377,8 +459,20 @@ def ask(question: str, lang: str = "tr") -> dict:
         res = _result(T["no_answer"], [], emergency, answered=False, lang=lang)
     else:
         try:
-            ctx, qlabel = T["labels"]
-            raw, model = generate(T["system"], f"{ctx}:\n{build_context(hits)}\n\n{qlabel}: {q}")
+            ctx, qlabel, glabel = T["labels"]
+            user = f"{ctx}:\n{build_context(hits)}\n\n{qlabel}: {q}"
+            if rw := rewrite_query(q):  # aramada kullanılan grup sorgusu (önbellekte, ek çağrı yok)
+                user += f"\n\n{glabel}: {rw}"
+            raw, model = generate(T["system"], user)
+            if _declined(raw, T):
+                # İkinci bakış: arama ilgili bölümler buldu ama model reddetti. Soru kalıbına
+                # bağlı kalmadan, kaynaklarda soruyla ilişkili ne varsa anlatmasını iste.
+                try:
+                    raw2, model2 = generate(T["system"] + T["second_look"], user)
+                    if not _declined(raw2, T):
+                        raw, model, mode = raw2, model2, "second_look"
+                except UpstreamError:
+                    pass
         except UpstreamError as e:
             log.error("tüm LLM'ler başarısız", extra={"event": "llm_down", "status": e.status})
             mode = "sources_only"

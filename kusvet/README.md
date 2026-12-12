@@ -23,13 +23,23 @@ Veri hazırlama (bir kez / içerik güncellenince):
 
 Sunucu (FastAPI, durumsuz) — her zaman cevap verir, servisler çökerse kademeli düşer:
   Türkçe soru -> hız sınırı -> önbellek
-     -> Gemini embedding + Pinecone "kusvet"  ──hata/kota──> Pinecone e5 embedding + "kusvet-e5"
-     -> skor eşiği
-     -> Gemini Flash (yalnızca bağlam) ──hata/kota/zaman aşımı──> OpenRouter yedek zinciri (Gemma 4 31B → Nemotron 3.5)
+     -> dinamik gruplama: Flash-Lite soruyu "sorulan şey + ait olduğu genel grup" İngilizce sorgusuna çevirir
+     -> asıl soru ve grup sorgusu ayrı ayrı: Gemini embedding + Pinecone "kusvet"
+        ──hata/kota──> Pinecone e5 embedding + "kusvet-e5"; sonuçlar birleştirilir
+     -> skor eşiği (asıl sorunun skoruyla)
+     -> Gemini Flash (bağlam + konu grubu ipucu) ──hata/kota/zaman aşımı──> OpenRouter yedek zinciri (Gemma 4 31B → Nemotron 3.5)
+     -> model "bilgi yok" derse ikinci bakış (kaynakta ilgili ne varsa anlatması istenir)
      -> doz maskeleme -> cevap + [n] atıflı kaynak linkleri
 ```
 - Türkçe soru, İngilizce kaynakla eşleşir (çok dilli embedding); cevap Türkçe yazılır.
 - Skor `MIN_SCORE` altındaysa LLM çağrılmaz: "Kaynağımda bilgi bulamadım".
+- **Kalıptan bağımsız cevap:** Kaynak sorulan şeyi adıyla anmasa da ait olduğu grubu anlatıyorsa
+  (ör. çamaşır suyu → ev içi kimyasal/duman maruziyeti) cevap verilir: "Kaynağım X'ten özel olarak
+  bahsetmiyor, ancak ...". Grup, sabit bir sözlükle değil her soru için LLM ile bulunur
+  (`QUERY_REWRITE`, `REWRITE_MODEL`). Grup sorgusu skorları yükselttiği için konu içi/dışı kararı
+  asıl sorunun skoruyla verilir; `REWRITE_MIN_SCORE` konu dışı sorularla ölçülene kadar kapalıdır (1.01).
+- Arayüzde sohbet geçmişi yalnızca kullanıcının tarayıcısında saklanır (localStorage, son 20 mesaj,
+  30 gün); sekme kapatılıp açılınca durur, "Yeni sohbet" ile silinir.
 - Acil belirti kelimelerinde cevabın üstünde veterinere yönlendirme gösterilir.
 - Doz verilmez: hem sistem talimatı hem de sayısal doz ifadelerini maskeleyen bir filtre var.
 - Sunucu disk kullanmaz; vektörler Pinecone'da, loglar stdout'ta (JSON).
