@@ -36,16 +36,18 @@ per_day = SlidingWindow(C.RATE_LIMIT_PER_DAY, 86400)
 global_min = SlidingWindow(C.GLOBAL_LIMIT_PER_MIN, 60)
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-       "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "connect-src 'self'; base-uri 'none'; form-action 'self'; "
+       "frame-ancestors " + (C.FRAME_ANCESTORS or "'none'"))
 SEC_HEADERS = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "Cross-Origin-Opener-Policy": "same-origin",
 }
+if not C.FRAME_ANCESTORS:
+    SEC_HEADERS["X-Frame-Options"] = "DENY"
 MAX_BODY = 16 * 1024
 
 

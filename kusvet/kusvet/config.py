@@ -107,6 +107,9 @@ LOG_QUESTIONS = _bool("LOG_QUESTIONS", False)
 LOG_LEVEL = _env("LOG_LEVEL", "INFO")
 ALLOWED_HOSTS = [h.strip() for h in _env("ALLOWED_HOSTS", "*").split(",") if h.strip()]
 ENABLE_DOCS = _bool("ENABLE_DOCS", False)
+# Sayfayı iframe içinde gösterebilecek kökenler (CSP frame-ancestors). Boş: hiçbiri.
+# Hugging Face Spaces sayfası uygulamayı iframe ile gösterir: https://huggingface.co
+FRAME_ANCESTORS = _env("FRAME_ANCESTORS", "").strip()
 
 
 def missing_settings() -> list[str]:

@@ -1,3 +1,14 @@
+---
+title: KuşVet
+emoji: 🦜
+colorFrom: green
+colorTo: yellow
+sdk: docker
+app_port: 8000
+pinned: false
+short_description: Evcil kuş sağlığı için Türkçe RAG asistanı
+---
+
 # 🦜 KuşVet
 
 Evcil kuş sağlığı için Türkçe RAG asistanı. Tüm cevaplar **MSD Veterinary Manual – Pet Birds**
@@ -57,7 +68,23 @@ curl localhost:8000/readyz       # {"ok": true, "vectors": N, ...}
 İmaj ~150 MB: yalnızca FastAPI + httpx (torch/model yok), root olmayan kullanıcı, salt-okunur FS,
 HEALTHCHECK dahil.
 
-### Google Cloud Run (önerilen)
+### Hugging Face Spaces (Docker Space için PRO abonelik gerekir)
+Bu README'nin başındaki YAML bloğu Space ayarıdır (`sdk: docker`, `app_port: 8000`).
+Space deposunun kökü bu `kusvet/` klasörüdür; GitHub deposundan yalnızca bu klasör gönderilir:
+```bash
+hf repo create KULLANICI/kusvet --repo-type space --space-sdk docker --private
+git remote add space https://huggingface.co/spaces/KULLANICI/kusvet   # depo kökünde, bir kez
+git push space "$(git subtree split --prefix kusvet HEAD)":refs/heads/main --force
+```
+Space → *Settings → Variables and secrets*:
+- **Secrets:** `GEMINI_API_KEY`, `PINECONE_API_KEY`, `OPENROUTER_API_KEY`
+- **Variables:** `FRAME_ANCESTORS=https://huggingface.co` (Space sayfasındaki iframe için),
+  `WEB_CONCURRENCY=1` (hız sınırı ve önbellek tek süreçte tutarlı kalsın)
+
+Ücretsiz donanım (2 vCPU, 16 GB) 48 saat istek gelmezse uyur; ilk istek ~1 dk sürebilir.
+Hız sınırı ve önbellek bellekte tutulduğu için yeniden başlatmada sıfırlanır.
+
+### Google Cloud Run
 ```bash
 gcloud run deploy kusvet --source . --region europe-west1 \
   --allow-unauthenticated --min-instances 0 --max-instances 3 --concurrency 40 \
