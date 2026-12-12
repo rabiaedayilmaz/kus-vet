@@ -16,23 +16,27 @@
     <img src="/static/favicon.svg" alt="" width="40" height="40">
     <div>
       <h1>KuşVet</h1>
-      <p class="tag">Evcil kuş sağlığı için kaynaklı Türkçe bilgi</p>
+      <p class="tag" data-i18n="tag">Evcil kuş sağlığı için kaynaklı Türkçe bilgi</p>
+    </div>
+    <div class="lang" role="group" aria-label="Dil / Language">
+      <button type="button" data-lang="tr" aria-pressed="true" lang="tr" title="Türkçe">TR</button>
+      <button type="button" data-lang="en" aria-pressed="false" lang="en" title="English">EN</button>
     </div>
   </header>
 
-  <p class="intro"><em>MSD Veterinary Manual – Pet Birds</em> içeriğine dayanır.</p>
+  <p class="intro" data-i18n-html="intro"><em>MSD Veterinary Manual – Pet Birds</em> içeriğine dayanır.</p>
 
   <form id="form" class="ask" autocomplete="off">
-    <label for="q" class="sr">Sorunuz</label>
+    <label for="q" class="sr" data-i18n="label">Sorunuz</label>
     <textarea id="q" name="q" rows="3" maxlength="1000" required
       placeholder="Örn: Muhabbet kuşum kusuyor, dışkısında sindirilmemiş tohum var. Ne olabilir?"></textarea>
     <div class="row">
       <span id="count" class="muted" aria-live="polite">0 / 1000</span>
-      <button id="btn" type="submit">Sor</button>
+      <button id="btn" type="submit" data-i18n="ask">Sor</button>
     </div>
   </form>
 
-  <div class="chips" id="examples" aria-label="Örnek sorular">
+  <div class="chips" id="examples" aria-label="Örnek sorular" data-i18n-aria="examples">
     <button type="button" class="chip">Teflon tava dumanı kuşlara zarar verir mi?</button>
     <button type="button" class="chip">Kuşum kendi tüylerini yoluyor, neden?</button>
     <button type="button" class="chip">Kuşu tohumdan pelete nasıl geçiririm?</button>
@@ -46,19 +50,19 @@
     <div id="answer" class="answer"></div>
     <div id="figs" class="figs" hidden></div>
     <div id="sources" class="sources" hidden>
-      <h2>Kaynağı okuyun</h2>
+      <h2 data-i18n="sources">Kaynağı okuyun</h2>
       <ol id="srclist"></ol>
     </div>
     <p id="disclaimer" class="disclaimer"></p>
   </section>
 
   <footer>
-    <p><strong>KuşVet veteriner hekimin yerini tutmaz.</strong> Acil bir durumda hemen kuş bakan
+    <p data-i18n-html="foot1"><strong>KuşVet veteriner hekimin yerini tutmaz.</strong> Acil bir durumda hemen kuş bakan
       yani egzotik bir veterinere başvurun.</p>
-    <p>Kaynak: <a href="https://www.msdvetmanual.com/exotic-and-laboratory-animals/pet-birds"
+    <p data-i18n-html="foot2">Kaynak: <a href="https://www.msdvetmanual.com/exotic-and-laboratory-animals/pet-birds"
       target="_blank" rel="noopener">MSD Veterinary Manual – Pet Birds</a>, © Merck &amp; Co., Inc.,
       Rahway, NJ, USA. KuşVet bu kuruluşla bağlantılı değildir.</p>
-    <p>Yapay zekaya kişisel bilgilerinizi (ad, telefon, adres) gizlilik için yazmayınız 🙂</p>
+    <p data-i18n="foot3">Yapay zekaya kişisel bilgilerinizi (ad, telefon, adres) gizlilik için yazmayınız 🙂</p>
   </footer>
 </main>
 </body>

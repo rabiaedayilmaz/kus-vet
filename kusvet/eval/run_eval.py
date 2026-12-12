@@ -1,4 +1,4 @@
-"""Retrieval kontrolü ve MIN_SCORE ayarı. Çalıştır: python -m eval.run_eval
+"""Retrieval kontrolü ve MIN_SCORE ayarı. Çalıştır: python -m eval.run_eval [primary|backup] [tr|en]
 
 - Konu içi sorular (expect dolu): beklenen sayfa ilk k sonuçta mı (hit@k) ve
   en iyi skor eşiği geçiyor mu.
@@ -14,12 +14,14 @@ import sys
 from kusvet import config as C
 from kusvet.rag import retrieve
 
-# python -m eval.run_eval [primary|backup]
+# python -m eval.run_eval [primary|backup] [tr|en]
 BACKEND = sys.argv[1] if len(sys.argv) > 1 else "primary"
+LANG = sys.argv[2] if len(sys.argv) > 2 else "tr"
 THRESH = C.BACKUP_MIN_SCORE if BACKEND == "backup" else C.MIN_SCORE
+FILE = "questions.jsonl" if LANG == "tr" else f"questions_{LANG}.jsonl"
 
 rows = [json.loads(line) for line in
-        (Path(__file__).parent / "questions.jsonl").open(encoding="utf-8")]
+        (Path(__file__).parent / FILE).open(encoding="utf-8")]
 pos, neg, hit = [], [], 0
 for r in rows:
     all_hits, _, _ = retrieve(r["q"], bulk=True, backend=BACKEND)

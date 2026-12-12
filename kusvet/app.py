@@ -3,6 +3,7 @@ import logging
 import time
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -69,13 +70,13 @@ async def middleware(req: Request, call_next):
     req.state.rid = rid
     t0 = time.perf_counter()
     if int(req.headers.get("content-length") or 0) > MAX_BODY:
-        resp = err(413, "İstek çok büyük.", rid)
+        resp = err(413, msg("big", req), rid)
     else:
         try:
             resp = await call_next(req)
         except Exception:
             log.exception("beklenmeyen hata", extra={"request_id": rid})
-            resp = err(500, "Beklenmeyen bir hata oluştu.", rid)
+            resp = err(500, msg("boom", req), rid)
     resp.headers.update(SEC_HEADERS)
     resp.headers["X-Request-ID"] = rid
     if req.url.path not in ("/healthz",):
@@ -87,12 +88,31 @@ async def middleware(req: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(req: Request, exc: RequestValidationError):
-    return err(422, f"Soru 3 ile {C.MAX_QUESTION_CHARS} karakter arasında olmalı.",
-               getattr(req.state, "rid", ""))
+    return err(422, msg("len", req), getattr(req.state, "rid", ""))
 
 
 class Question(BaseModel):
     question: str = Field(min_length=3, max_length=C.MAX_QUESTION_CHARS)
+    lang: Literal["tr", "en"] = "tr"
+
+
+ERR = {
+    "big": ("İstek çok büyük.", "Request is too large."),
+    "boom": ("Beklenmeyen bir hata oluştu.", "An unexpected error occurred."),
+    "len": (f"Soru 3 ile {C.MAX_QUESTION_CHARS} karakter arasında olmalı.",
+            f"The question must be between 3 and {C.MAX_QUESTION_CHARS} characters."),
+    "rate": ("Çok fazla soru gönderdiniz. Lütfen biraz sonra tekrar deneyin.",
+             "You have sent too many questions. Please try again a little later."),
+    "empty": ("Lütfen bir soru yazın.", "Please type a question."),
+    "down": ("Hizmet şu an yanıt veremiyor. Lütfen birkaç dakika sonra tekrar deneyin.",
+             "The service can't respond right now. Please try again in a few minutes."),
+}
+
+
+def msg(key: str, req: Request, lang: str | None = None) -> str:
+    """Hata metni dili: gövdedeki lang, yoksa X-Lang başlığı; varsayılan Türkçe."""
+    lang = lang or req.headers.get("x-lang", "tr")
+    return ERR[key][1 if lang == "en" else 0]
 
 
 @app.post("/api/ask")
@@ -101,17 +121,15 @@ async def ask(body: Question, req: Request):
     ip = client_ip(req)
     for lim, scope in ((global_min, "*"), (per_min, ip), (per_day, ip)):
         if wait := lim.hit(scope):
-            return err(429, "Çok fazla soru gönderdiniz. Lütfen biraz sonra tekrar deneyin.",
-                       rid, **{"Retry-After": str(int(wait))})
+            return err(429, msg("rate", req, body.lang), rid, **{"Retry-After": str(int(wait))})
     if not body.question.strip():
-        return err(422, "Lütfen bir soru yazın.", rid)
+        return err(422, msg("empty", req, body.lang), rid)
     try:
-        res = await run_in_threadpool(rag.ask, body.question)
+        res = await run_in_threadpool(rag.ask, body.question, body.lang)
     except UpstreamError as e:
         log.error("upstream", extra={"request_id": rid, "service": e.service,
                                      "status": e.status, "detail": str(e)})
-        return err(503, "Hizmet şu an yanıt veremiyor. Lütfen birkaç dakika sonra tekrar deneyin.",
-                   rid, **{"Retry-After": "30"})
+        return err(503, msg("down", req, body.lang), rid, **{"Retry-After": "30"})
     return JSONResponse(res, headers={"Cache-Control": "no-store"})
 
 

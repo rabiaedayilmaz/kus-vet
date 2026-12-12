@@ -54,6 +54,7 @@ cp .env.example .env          # ya da anahtarları repo kökündeki ../.env içi
 .venv/bin/python -m kusvet.index             # iki Pinecone index'i oluşturur ve doldurur (--only primary|backup)
 LLM_MAX_OUTPUT_TOKENS=8000 .venv/bin/python -m kusvet.images   # kusvet/images.json: bölüm görselleri + Türkçe başlık
 .venv/bin/python -m eval.run_eval            # hit@k ve önerilen MIN_SCORE  (backup: BACKUP_MIN_SCORE)
+.venv/bin/python -m eval.run_eval primary en # İngilizce sorularla (eval/questions_en.jsonl)
 .venv/bin/python -m pytest -q                # birim/API testleri (dış servise gitmez)
 .venv/bin/uvicorn app:app --port 8000        # http://localhost:8000
 ```
@@ -106,7 +107,7 @@ Anahtarları env değil **Secret Manager** ile verin. `PORT` Cloud Run tarafınd
 ### Uç noktalar
 | | |
 |---|---|
-| `POST /api/ask` | `{"question": "..."}` → `answer, answered, sources[{refs,label,url}], emergency, emergency_message, disclaimer, cached` |
+| `POST /api/ask` | `{"question": "...", "lang": "tr"\|"en"}` (varsayılan `tr`) → `answer, answered, sources[{refs,label,url}], images, emergency, emergency_message, disclaimer, lang, cached` |
 | `GET /healthz` | canlılık (dış servise gitmez) |
 | `GET /readyz` | Pinecone'da vektör var mı + anahtarlar tanımlı mı (60 sn önbellekli) |
 
@@ -119,7 +120,9 @@ Anahtarları env değil **Secret Manager** ile verin. `PORT` Cloud Run tarafınd
    girer, ancak ücretsiz OpenRouter modelleri de sık 429 verir ve Türkçe kaliteleri düşüktür.
    Gerçek trafikte Gemini faturalı plana geçin.
    Eval: birincil retrieval 34/34 (eşik 0.62 konu dışını %100 ayırıyor); yedek e5 30/34.
-4. **Eşik:** `MIN_SCORE` değerini `eval/run_eval.py` önerisine göre ayarlayın.
+4. **Eşik:** `MIN_SCORE` değerini `eval/run_eval.py` önerisine göre ayarlayın. Aynı eşik iki dil için de geçerli:
+   TR 34/34 (konu içi min 0.664, konu dışı maks 0.600), EN 34/34 (min 0.677, maks 0.602).
+   Arayüz dili (TR/EN) sağ üstten seçilir, tarayıcıda hatırlanır; `?lang=en` ile doğrudan açılır.
 5. **Hız sınırı** süreç içidir; birden çok instance'ta toplam sınır ≈ ayar × instance.
    Sıkı sınır için Cloud Armor / Redis kullanın.
 6. **KVKK:** Varsayılan olarak her soru ve cevap loglanır (`LOG_QUESTIONS=true`, `"event":"ask"` satırları:

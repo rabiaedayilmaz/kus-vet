@@ -94,7 +94,7 @@ def load_all() -> list[dict]:
         return []
 
 
-def for_hits(hits: list[dict], cited: set[int]) -> list[dict]:
+def for_hits(hits: list[dict], cited: set[int], lang: str = "tr") -> list[dict]:
     """Cevapta atıf yapılan parçaların bölümlerindeki görseller (atıf sırasıyla, en fazla 2).
     Atıf yoksa görsel gösterilmez: alakasız görsel göstermektense hiç göstermemek iyi."""
     out, seen = [], set()
@@ -106,7 +106,9 @@ def for_hits(hits: list[dict], cited: set[int]) -> list[dict]:
             if im["src"] in seen:
                 continue
             seen.add(im["src"])
-            out.append({"src": im["src"], "title": im["title_tr"], "caption": im.get("caption_tr", ""),
+            tr = lang == "tr"
+            out.append({"src": im["src"], "title": im["title_tr"] if tr else im["title"],
+                        "caption": im.get("caption_tr", "") if tr else im.get("caption", ""),
                         "credit": im.get("credit", ""), "page": im["page"],
                         "sensitive": bool(im.get("sensitive")), "ref": n})
             if len(out) >= MAX_PER_ANSWER:

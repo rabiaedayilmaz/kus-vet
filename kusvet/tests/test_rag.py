@@ -233,3 +233,43 @@ def test_every_question_and_answer_is_logged(fake, monkeypatch, caplog):
 def test_qa_log_can_be_disabled(monkeypatch):
     monkeypatch.setattr(rag.C, "LOG_QUESTIONS", False)
     assert rag.qa_fields("soru", {"answer": "cevap"}) == {}
+
+
+def test_english_answer_uses_english_prompt_and_texts(fake):
+    r = rag.ask("Can Teflon pan fumes harm my bird?", lang="en")
+    assert "SOURCE TEXTS" in fake["gen"][0] and "QUESTION:" in fake["gen"][0]
+    assert r["lang"] == "en" and r["disclaimer"].startswith("This information")
+    assert r["emergency"] and r["emergency_message"].startswith("What you describe")
+
+
+def test_english_decline_and_cache_is_per_language(fake, monkeypatch):
+    monkeypatch.setattr(rag, "cache", rag.TTLCache(8, 60))
+    monkeypatch.setattr(gemini, "generate",
+                        lambda s, u, **k: "I could not find information on this in my source.")
+    r = rag.ask("What color should my bird be?", lang="en")
+    assert not r["answered"] and r["answer"] == rag.TEXT["en"]["no_answer"]
+    assert rag.ask("What color should my bird be?", lang="tr")["cached"] is False
+
+
+def test_english_clean_answer_keeps_english_and_drops_leaks():
+    from kusvet.rag import clean_answer
+    t = "Birds hide illness and should see a vet [1]. According to [2], the context says so."
+    assert clean_answer(t, "en") == "Birds hide illness and should see a vet [1]."
+    assert rag.redact_doses("Give 5 mg/kg.", "en") == "Give [ask your vet about dosing]."
+
+
+def test_emergency_words_are_language_specific():
+    assert not rag.is_emergency("Kuşumun burnu akıyor")          # "burn" İngilizce listede
+    assert not rag.is_emergency("My bird's burnu", "tr")
+    assert rag.is_emergency("My bird is bleeding from the beak", "en")
+    assert not rag.is_emergency("What should I feed my bird?", "en")
+
+
+def test_images_use_english_titles_for_en(monkeypatch):
+    from kusvet import images
+    monkeypatch.setattr(images, "load_all", lambda: [IMG])
+    images._by_section.cache_clear()
+    hits = [{"page_slug": "p", "section": "S"}]
+    assert images.for_hits(hits, {1}, "en")[0]["title"] == "T"
+    assert images.for_hits(hits, {1})[0]["title"] == "Başlık"
+    images._by_section.cache_clear()
