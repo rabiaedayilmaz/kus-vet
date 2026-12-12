@@ -86,10 +86,17 @@ HEALTHCHECK dahil.
 Depo kökündeki `render.yaml` hazır bir Blueprint'tir:
 1. https://dashboard.render.com → **New → Blueprint** → GitHub deposunu bağlayın.
 2. İstenince `GEMINI_API_KEY`, `PINECONE_API_KEY`, `OPENROUTER_API_KEY` değerlerini girin → **Apply**.
-3. Adres: `https://kusvet-XXXX.onrender.com` (`/readyz` ile kontrol edin).
+3. Adres: https://kusvet.onrender.com/ (`/readyz` ile kontrol edin).
 
 `main`'e her push'ta (`kusvet/` değiştiyse) yeniden dağıtılır. Ücretsiz plan 15 dk istek gelmezse
 uyur; sonraki ilk istek ~1 dk sürer. Hız sınırı ve önbellek bellekte olduğu için uyanınca sıfırlanır.
+
+**Loglar (Better Stack):** Render logları yalnızca 7 gün saklar (Hobby). Kalıcı log için Render log
+akışı Better Stack'e bağlıdır: Better Stack → Sources → Connect source → **Render**; Render →
+[Observability](https://dashboard.render.com/observability) → **Log Streams → Add Log Stream** →
+`Log Endpoint: <ingesting host (-vec)>:6514`, `Token: <source token>`. Soru-cevaplar Better Stack
+**Live tail**'de `ask` aranarak görülür. Token depoya yazılmaz. Kaynak bölgesi ABD (us-west):
+aydınlatma metninde yurt dışına aktarım olarak belirtin.
 
 ### Hugging Face Spaces (Docker Space için PRO abonelik gerekir)
 Bu README'nin başındaki YAML bloğu Space ayarıdır (`sdk: docker`, `app_port: 8000`).
@@ -139,7 +146,7 @@ Anahtarları env değil **Secret Manager** ile verin. `PORT` Cloud Run tarafınd
    Sıkı sınır için Cloud Armor / Redis kullanın.
 6. **KVKK:** Varsayılan olarak her soru ve cevap loglanır (`LOG_QUESTIONS=true`, `"event":"ask"` satırları:
    `q`, `a`, `sources`, `images`); sorudaki e-posta ve telefon numaraları loga yazılmadan maskelenir.
-   Kapatmak için `LOG_QUESTIONS=false`. Yayından önce aydınlatma metni ekleyin. Sorular Google ve (yedekte) OpenRouter'a iletilir; ücretsiz OpenRouter modellerinde
+   Kapatmak için `LOG_QUESTIONS=false`. Loglar Render'dan Better Stack'e (ABD) akar. Yayından önce aydınlatma metni ekleyin. Sorular Google ve (yedekte) OpenRouter'a iletilir; ücretsiz OpenRouter modellerinde
    sağlayıcı istemleri saklayabilir.
 7. Pinecone index'i `deletion_protection: enabled` ile oluşturulur; silmek için önce konsoldan kapatın.
 8. İçerik güncellemesi: `python -m kusvet.scrape && python -m kusvet.index && python -m kusvet.images` (namespace yeniden yazılır; yalnızca yeni görseller çevrilir).
