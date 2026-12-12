@@ -14,6 +14,8 @@ short_description: Evcil kuş sağlığı için Türkçe RAG asistanı
 Evcil kuş sağlığı için Türkçe RAG asistanı. Tüm cevaplar **MSD Veterinary Manual – Pet Birds**
 bölümüne dayanır ve her cevapta okunacak kaynak bölümlerin bağlantıları gösterilir.
 
+**Canlı site: https://kusvet.onrender.com/**
+
 Kaynak: https://www.msdvetmanual.com/exotic-and-laboratory-animals/pet-birds
 
 ## Mimari
