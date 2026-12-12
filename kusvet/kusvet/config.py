@@ -50,7 +50,10 @@ DELAY = 2.0  # sayfalar arası bekleme (sn)
 # ---- Gemini ----
 GEMINI_API_KEY = _env("GEMINI_API_KEY", "", "KUS-VET-KEY", "KUS_VET_KEY", "GOOGLE_API_KEY")
 GEMINI_BASE_URL = _env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
-LLM_MODEL = _env("LLM_MODEL", "gemini-flash-latest")
+LLM_MODEL = _env("LLM_MODEL", "gemini-3.5-flash")
+# Ana model yoğunluk (503) / kota / zaman aşımı verirse sırayla denenen diğer Gemini modelleri.
+GEMINI_FALLBACK_MODELS = [m.strip() for m in _env(
+    "GEMINI_FALLBACK_MODELS", "gemini-flash-lite-latest,gemini-flash-latest").split(",") if m.strip()]
 EMBED_MODEL = _env("EMBED_MODEL", "gemini-embedding-001")
 EMBED_DIM = int(_env("EMBED_DIM", "768"))
 LLM_TIMEOUT = float(_env("LLM_TIMEOUT", "20"))

@@ -14,7 +14,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(gemini, "embed", lambda texts, task, **kw: [[0.1] * 4 for _ in texts])
     monkeypatch.setattr(store, "query", lambda vec, k: [dict(HIT)])
     monkeypatch.setattr(gemini, "generate",
-                        lambda s, u: calls["gen"].append(u) or "PTFE dumanı zehirlidir [1].")
+                        lambda s, u, **k: calls["gen"].append(u) or "PTFE dumanı zehirlidir [1].")
     monkeypatch.setattr(openrouter, "generate",
                         lambda s, u, **k: calls["fallback"].append(u) or ("Yedek cevap [1].", "m"))
     return calls
@@ -24,7 +24,7 @@ def test_answer_with_sources(fake):
     r = rag.ask("Teflon tava dumanı kuşlara zarar verir mi?")
     assert r["answered"] and r["sources"][0]["refs"] == [1]
     assert r["emergency"]  # "teflon" acil kelime listesinde
-    assert "BAĞLAM" in fake["gen"][0]
+    assert "KAYNAK METİNLER" in fake["gen"][0]
 
 
 def test_below_threshold_skips_llm(fake, monkeypatch):
@@ -34,13 +34,13 @@ def test_below_threshold_skips_llm(fake, monkeypatch):
 
 
 def test_declined_answer_has_no_sources(fake, monkeypatch):
-    monkeypatch.setattr(gemini, "generate", lambda s, u: "Kaynağımda bu konuda bilgi bulamadım.")
+    monkeypatch.setattr(gemini, "generate", lambda s, u, **k: "Kaynağımda bu konuda bilgi bulamadım.")
     r = rag.ask("Kuşum hangi renk olmalı?")
     assert not r["answered"] and r["sources"] == []
 
 
 def test_fallback_when_gemini_fails(fake, monkeypatch):
-    def boom(s, u):
+    def boom(s, u, **k):
         raise UpstreamError("gemini", 429, "quota")
     monkeypatch.setattr(gemini, "generate", boom)
     r = rag.ask("Teflon kuşlar için tehlikeli mi?")
@@ -49,7 +49,7 @@ def test_fallback_when_gemini_fails(fake, monkeypatch):
 
 def test_doses_are_redacted(fake, monkeypatch):
     monkeypatch.setattr(gemini, "generate",
-                        lambda s, u: "Veteriner 20 mg/kg verebilir [1]. Günde 2 damla.")
+                        lambda s, u, **k: "Veteriner 20 mg/kg verebilir [1]. Günde 2 damla.")
     r = rag.ask("Kuşuma hangi ilaç verilir?")
     assert "mg/kg" not in r["answer"] and "2 damla" not in r["answer"]
     assert rag.DOSE_REPLACEMENT in r["answer"]
@@ -133,3 +133,41 @@ def test_fallback_chain_respects_deadline(monkeypatch):
     monkeypatch.setattr(openrouter, "_one", lambda *a, **k: pytest.fail("çağrılmamalı"))
     with pytest.raises(UpstreamError):
         openrouter.generate("s", "u", deadline=time.monotonic() + 1)
+
+
+def test_clean_answer_drops_prompt_leaks_and_english_quotes():
+    from kusvet.rag import clean_answer
+    t = ('Evet, insanlara bulaşabilir [1]. Bağlam [1] bilgisine göre risk vardır. '
+         '[1] bağlamında "Birds should be tested and reported by the vet." denir. '
+         "Kural 3'e göre doz verilemez.\n- **Belirti**: halsizlik [2].")
+    out = clean_answer(t)
+    assert out == "Evet, insanlara bulaşabilir [1].\n- Belirti: halsizlik [2]."
+
+
+def test_clean_answer_keeps_text_if_everything_dropped():
+    from kusvet.rag import clean_answer
+    assert clean_answer("Bağlamda yok.") == "Bağlamda yok."
+
+
+def test_next_gemini_model_tried_before_openrouter(fake, monkeypatch):
+    tried = []
+
+    def gen(s, u, model=None, **k):
+        tried.append(model)
+        if model == rag.C.LLM_MODEL:
+            raise UpstreamError("gemini", 503, "high demand")
+        return "Yedek Gemini cevabı [1]."
+    monkeypatch.setattr(gemini, "generate", gen)
+    r = rag.ask("Teflon kuşlar için zararlı mı?")
+    assert r["answer"].startswith("Yedek Gemini") and not fake["fallback"]
+    assert tried == [rag.C.LLM_MODEL, rag.C.GEMINI_FALLBACK_MODELS[0]]
+
+
+def test_expand_query_glossary():
+    assert "candidiasis" in rag.expand_query("Kursak mantarı nedir?")
+    assert rag.expand_query("Bitcoin fiyatı?") == "Bitcoin fiyatı?"
+
+
+def test_citation_lists_split():
+    from kusvet.rag import clean_answer
+    assert clean_answer("Olabilir [4, 5].") == "Olabilir [4][5]."

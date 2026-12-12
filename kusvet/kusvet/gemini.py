@@ -39,31 +39,33 @@ def embed(texts: list[str], task: str, titles: list[str] | None = None,
     return out
 
 
-_thinking_ok = True  # model thinkingLevel desteklemiyorsa bir kez öğrenip bırakırız
+_no_thinking: set[str] = set()  # thinkingLevel desteklemeyen modeller (bir kez öğrenilir)
 
 
-def generate(system: str, user: str, temperature: float = 0.2) -> str:
-    global _thinking_ok
+def generate(system: str, user: str, temperature: float = 0.2, model: str | None = None,
+             timeout: float | None = None) -> str:
+    model = model or C.LLM_MODEL
+    timeout = timeout or C.LLM_TIMEOUT
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": user}]}],
         "generationConfig": {"temperature": temperature,
                              "maxOutputTokens": C.LLM_MAX_OUTPUT_TOKENS},
     }
-    url = f"{C.GEMINI_BASE_URL}/models/{C.LLM_MODEL}:generateContent"
-    if C.GEMINI_THINKING_LEVEL and _thinking_ok:
+    url = f"{C.GEMINI_BASE_URL}/models/{model}:generateContent"
+    if C.GEMINI_THINKING_LEVEL and model not in _no_thinking:
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": C.GEMINI_THINKING_LEVEL}
     try:
         resp = request("gemini", "POST", url, headers=_headers(), json=body,
-                       timeout=C.LLM_TIMEOUT, retries=1, max_wait=5.0,
+                       timeout=timeout, retries=1, max_wait=5.0,
                        retry_timeouts=False)
     except UpstreamError as e:
-        if e.status != 400 or "thinking" not in str(e).lower() or not _thinking_ok:
+        if e.status != 400 or "thinking" not in str(e).lower() or model in _no_thinking:
             raise
-        _thinking_ok = False
+        _no_thinking.add(model)
         body["generationConfig"].pop("thinkingConfig", None)
         resp = request("gemini", "POST", url, headers=_headers(), json=body,
-                       timeout=C.LLM_TIMEOUT, retries=1, max_wait=5.0,
+                       timeout=timeout, retries=1, max_wait=5.0,
                        retry_timeouts=False)
     data = resp.json()
     cands = data.get("candidates") or []

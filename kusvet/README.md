@@ -97,7 +97,7 @@ Hız sınırı ve önbellek bellekte tutulduğu için yeniden başlatmada sıfı
 ```bash
 gcloud run deploy kusvet --source . --region europe-west1 \
   --allow-unauthenticated --min-instances 0 --max-instances 3 --concurrency 40 \
-  --set-env-vars LLM_MODEL=gemini-flash-latest,ALLOWED_HOSTS=kusvet.example.com,PROXY_HOPS=1 \
+  --set-env-vars LLM_MODEL=gemini-3.5-flash,ALLOWED_HOSTS=kusvet.example.com,PROXY_HOPS=1 \
   --set-secrets GEMINI_API_KEY=gemini-key:latest,PINECONE_API_KEY=pinecone-key:latest,OPENROUTER_API_KEY=openrouter-key:latest
 ```
 Anahtarları env değil **Secret Manager** ile verin. `PORT` Cloud Run tarafından ayarlanır.
