@@ -122,8 +122,9 @@ Anahtarları env değil **Secret Manager** ile verin. `PORT` Cloud Run tarafınd
 4. **Eşik:** `MIN_SCORE` değerini `eval/run_eval.py` önerisine göre ayarlayın.
 5. **Hız sınırı** süreç içidir; birden çok instance'ta toplam sınır ≈ ayar × instance.
    Sıkı sınır için Cloud Armor / Redis kullanın.
-6. **KVKK:** Varsayılan olarak soru metni loglanmaz (`LOG_QUESTIONS=false`). Açarsanız aydınlatma
-   metni ekleyin. Sorular Google ve (yedekte) OpenRouter'a iletilir; ücretsiz OpenRouter modellerinde
+6. **KVKK:** Varsayılan olarak her soru ve cevap loglanır (`LOG_QUESTIONS=true`, `"event":"ask"` satırları:
+   `q`, `a`, `sources`, `images`); sorudaki e-posta ve telefon numaraları loga yazılmadan maskelenir.
+   Kapatmak için `LOG_QUESTIONS=false`. Yayından önce aydınlatma metni ekleyin. Sorular Google ve (yedekte) OpenRouter'a iletilir; ücretsiz OpenRouter modellerinde
    sağlayıcı istemleri saklayabilir.
 7. Pinecone index'i `deletion_protection: enabled` ile oluşturulur; silmek için önce konsoldan kapatın.
 8. İçerik güncellemesi: `python -m kusvet.scrape && python -m kusvet.index && python -m kusvet.images` (namespace yeniden yazılır; yalnızca yeni görseller çevrilir).

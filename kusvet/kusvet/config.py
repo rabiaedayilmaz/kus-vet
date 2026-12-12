@@ -106,7 +106,7 @@ CACHE_SIZE = int(_env("CACHE_SIZE", "1000"))
 # Doğrudan internete açık (proxy yok): 0 -> soket adresi kullanılır.
 PROXY_HOPS = int(_env("PROXY_HOPS", "1"))
 # KVKK: varsayılan olarak soru metni loglanmaz; yalnızca istatistik loglanır.
-LOG_QUESTIONS = _bool("LOG_QUESTIONS", False)
+LOG_QUESTIONS = _bool("LOG_QUESTIONS", True)  # soru + cevap logu
 LOG_LEVEL = _env("LOG_LEVEL", "INFO")
 ALLOWED_HOSTS = [h.strip() for h in _env("ALLOWED_HOSTS", "*").split(",") if h.strip()]
 ENABLE_DOCS = _bool("ENABLE_DOCS", False)

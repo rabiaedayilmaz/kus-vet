@@ -213,3 +213,23 @@ def test_answer_includes_images_of_cited_section(fake, monkeypatch):
     r = rag.ask("Teflon dumanı muhabbet kuşuna zarar verir mi acaba?")
     assert [i["src"] for i in r["images"]] == [img["src"]]
     images._by_section.cache_clear()
+
+
+def test_every_question_and_answer_is_logged(fake, monkeypatch, caplog):
+    import logging
+    monkeypatch.setattr(rag.C, "LOG_QUESTIONS", True)
+    monkeypatch.setattr(rag, "cache", rag.TTLCache(8, 60))
+    q = "Kuşum kusuyor, beni 0532 123 45 67 veya ali@ornek.com ile arayın"
+    with caplog.at_level(logging.INFO, logger=rag.log.name):
+        rag.ask(q)
+        rag.ask(q)  # önbellekten gelen cevap da loglanır
+    recs = [r for r in caplog.records if getattr(r, "event", None) == "ask"]
+    assert len(recs) == 2 and [r.cached for r in recs] == [False, True]
+    assert recs[0].a.startswith("PTFE dumanı") and recs[1].a == recs[0].a
+    assert "0532" not in recs[0].q and "ali@" not in recs[0].q
+    assert "[telefon]" in recs[0].q and "[e-posta]" in recs[0].q
+
+
+def test_qa_log_can_be_disabled(monkeypatch):
+    monkeypatch.setattr(rag.C, "LOG_QUESTIONS", False)
+    assert rag.qa_fields("soru", {"answer": "cevap"}) == {}

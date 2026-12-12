@@ -245,6 +245,8 @@ def ask(question: str) -> dict:
     q = question.strip()[:C.MAX_QUESTION_CHARS]
     key = hashlib.sha256(normalize_question(q).encode()).hexdigest()
     if (hit := cache.get(key)) is not None:
+        log.info("ask", extra={"event": "ask", "cached": True, "answered": hit["answered"],
+                               "emergency": hit["emergency"], **qa_fields(q, hit)})
         return {**hit, "cached": True}
 
     t0 = time.perf_counter()
@@ -281,10 +283,33 @@ def ask(question: str) -> dict:
                            "emergency": emergency, "retriever": backend, "best_score": best,
                            "n_ctx": len(hits), "model": model,
                            "ms": int((time.perf_counter() - t0) * 1000),
-                           **({"q": q} if C.LOG_QUESTIONS else {})})
+                           "cached": False, **qa_fields(q, res)})
     if not res["degraded"]:  # geçici hata cevaplarını önbelleğe alma
         cache.set(key, res)
     return {**res, "cached": False}
+
+
+# Loga yazmadan önce olası kişisel verileri maskele (KVKK): e-posta, telefon, uzun numaralar.
+PII_RE = [
+    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[e-posta]"),
+    (re.compile(r"(?:\+?90[\s-]?)?\(?0?5\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}"), "[telefon]"),
+    (re.compile(r"\b\d{10,}\b"), "[numara]"),
+]
+
+
+def mask_pii(text: str) -> str:
+    for rx, rep in PII_RE:
+        text = rx.sub(rep, text)
+    return text
+
+
+def qa_fields(q: str, res: dict) -> dict:
+    """LOG_QUESTIONS açıksa soru, cevap ve kaynak bağlantıları log satırına eklenir."""
+    if not C.LOG_QUESTIONS:
+        return {}
+    return {"q": mask_pii(q), "a": res["answer"],
+            "sources": [s["url"] for s in res.get("sources", [])],
+            "images": [i["src"] for i in res.get("images", [])]}
 
 
 def _result(answer: str, sources: list, emergency: bool, answered: bool,
